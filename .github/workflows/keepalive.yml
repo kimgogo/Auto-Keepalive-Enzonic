@@ -35,7 +35,7 @@ jobs:
           python -m pip install --upgrade pip
           # 免费无 key 版:0.6.5 是最后一个免 key 的 wrapper,下载 v146 二进制;
           # key 批下来后改回最新版并填 CLOAKBROWSER_LICENSE_KEY 即可
-          pip install "cloakbrowser[geoip]==0.6.5" requests pyyaml
+          pip install "cloakbrowser[geoip]==0.6.5" "playwright==1.59.0" requests pyyaml
 
       # 住宅落地代理:订阅链接在 Secret PROXY_SUB_URL 里
       - name: 设置代理 (mihomo)
