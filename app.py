@@ -276,60 +276,28 @@ def login(page) -> bool:
 
 
 def keepalive_once(page):
-    """Return (ok, status, extra)."""
+    """签到:登录面板并打开服务器页即完成,不启动/不保活(面板已有 schedule)。"""
     if not login(page):
-        return False, "❌ 登录失败", "可能需要邮箱 OTP（配置 IMAP 或更新 profile）"
+        return False, "❌ 签到失败", "登录未成功"
     time.sleep(3)
     text = page_text(page)
-
-    start_btn = page.locator('button:has-text("启动")')
-    if "休眠" in text and start_btn.count() > 0:
-        log("服务器休眠中，点击启动")
-        start_btn.first.click()
-        for _ in range(24):  # 最多等 2 分钟上线
-            time.sleep(5)
-            text = page_text(page)
-            if "休眠中" not in text and page.locator('button:has-text("保持唤醒")').count() > 0:
-                break
-        else:
-            return False, "⚠️ 启动后未确认上线", "请登录面板检查"
-        log("服务器已上线")
-
-    awake_btn = page.locator('button:has-text("保持唤醒"), button:has-text("Keep online"), button:has-text("Keep awake")')
-    if awake_btn.count() > 0:
-        awake_btn.first.click()
-        log("已点击保持唤醒")
-        time.sleep(5)
-        return True, "✅ 保活成功", "已点击保持唤醒"
-    text = page_text(page)
-    if "休眠" not in text and any(k in text for k in ("保持唤醒", "Silver Voyager", "在线", "运行")):
-        return True, "✅ 服务器在线", "未找到保持唤醒按钮（可能已生效）"
-    return False, "⚠️ 状态未知", "未找到保持唤醒/启动按钮，请手动检查"
+    if any(k in text for k in ("Silver Voyager", "保持唤醒", "休眠", "启动")):
+        return True, "✅ 签到成功", "已登录面板并打开服务器页"
+    return False, "⚠️ 签到状态未知", f"URL: {page.url}"
 
 
 def api_wake() -> bool:
-    """面板 API 保活:查状态,离线则 power start;wake 端点仅 Minecraft。"""
+    """浏览器签到失败时的兜底:用 API 密钥访问账号接口确认凭据有效。"""
     if not API_KEY:
         return False
     headers = {"Authorization": f"Bearer {API_KEY}", "Accept": "application/json"}
     try:
         r = requests.get(
-            f"{BASE_URL}/api/client/servers/{SERVER_ID}/resources",
+            f"{BASE_URL}/api/client/account",
             headers=headers, proxies=REQUEST_PROXIES, timeout=60,
         )
-        log(f"API resources 响应 {r.status_code}: {r.text[:200]}")
-        if r.status_code == 200:
-            state = r.json().get("attributes", {}).get("current_state", "")
-            if state in ("running", "starting"):
-                log(f"服务器状态 {state}，API 保活完成")
-                return True
-        r = requests.post(
-            f"{BASE_URL}/api/client/servers/{SERVER_ID}/power",
-            headers=headers, json={"signal": "start"},
-            proxies=REQUEST_PROXIES, timeout=60,
-        )
-        log(f"API power start 响应 {r.status_code}: {r.text[:200]}")
-        return r.status_code in (200, 201, 202, 204)
+        log(f"API account 响应 {r.status_code}")
+        return r.status_code == 200
     except Exception as e:
         log(f"API 兜底异常: {e}", "ERROR")
         return False
@@ -356,7 +324,7 @@ def process_account() -> bool:
                 return True
             if attempt == 3:
                 if api_wake():
-                    notify("✅ 保活成功（API 兜底）", extra="浏览器流程失败，已通过 API 唤醒")
+                    notify("✅ 签到成功（API 兜底）", extra="浏览器登录失败，API 凭据有效")
                     return True
                 notify(status, extra=extra)
                 return False
