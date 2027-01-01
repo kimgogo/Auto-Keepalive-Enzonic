@@ -231,7 +231,14 @@ def login(page) -> bool:
             if key_input.count() > 0:
                 key_input.first.fill(API_KEY)
                 time.sleep(1)
-                page.click('button[type="submit"]')
+                submit = page.locator(
+                    'button[type="submit"], button:has-text("登录"), button:has-text("Login"), '
+                    'button:has-text("继续"), button:has-text("Continue")'
+                )
+                if submit.count() > 0:
+                    submit.last.click(timeout=15000)
+                else:
+                    key_input.first.press("Enter")
                 time.sleep(6)
                 safe_goto(page, target)
                 time.sleep(4)
