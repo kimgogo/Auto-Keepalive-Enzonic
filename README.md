@@ -15,7 +15,7 @@
 |---|---|---|
 | EMAIL | ✅ 必填 | Enzonic 登录邮箱 |
 | PASSWORD | ✅ 必填 | Enzonic 登录密码 |
-| CLOAKBROWSER_LICENSE_KEY | ✅ 必填 | CloakBrowser key，免费版在 cloakbrowser.dev/free 用邮箱领 |
+| CLOAKBROWSER_LICENSE_KEY | ❌ 可选 | 当前用免费无 key 版 cloakbrowser 0.6.5（v146 二进制）；key 批下来后填入并把 workflow 里版本改回最新版 |
 | SERVER_ID | ❌ 可选 | 服务器 ID，默认 79149971 |
 | PROXY_SUB_URL | ❌ 可选 | 住宅代理订阅链接（mihomo），不填走 WARP |
 | IMAP_HOST / IMAP_USER / IMAP_PASS | ❌ 可选 | 邮箱 IMAP，用于自动读登录验证码 |
