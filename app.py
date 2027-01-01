@@ -206,10 +206,17 @@ def fetch_otp_from_imap(since_ts, timeout_s=120):
 def login(page) -> bool:
     target = f"{BASE_URL}/s/{SERVER_ID}"
     safe_goto(page, target)
-    time.sleep(4)
-    if "/sign-in" not in page.url:
-        log("已是登录状态（profile cookie 复用）")
-        return True
+    # SPA 跳转慢:等到登录表单或服务器页标志出现再判断,避免误判已登录
+    for _ in range(15):
+        time.sleep(2)
+        if "/sign-in" in page.url or page.locator('input[type="email"]').count() > 0:
+            break
+        text = page_text(page)
+        if any(k in text for k in ("保持唤醒", "休眠", "启动", "Silver Voyager")):
+            log("已是登录状态（profile cookie 复用）")
+            return True
+    else:
+        log(f"页面状态未知（URL: {page.url}），按未登录处理", "WARN")
     log("需要登录，填写邮箱密码")
     try:
         page.wait_for_selector('input[type="email"]', timeout=30000)
@@ -271,7 +278,8 @@ def keepalive_once(page):
         log("已点击保持唤醒")
         time.sleep(5)
         return True, "✅ 保活成功", "已点击保持唤醒"
-    if "休眠" not in page_text(page):
+    text = page_text(page)
+    if "休眠" not in text and any(k in text for k in ("保持唤醒", "Silver Voyager", "在线", "运行")):
         return True, "✅ 服务器在线", "未找到保持唤醒按钮（可能已生效）"
     return False, "⚠️ 状态未知", "未找到保持唤醒/启动按钮，请手动检查"
 
