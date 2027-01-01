@@ -73,6 +73,7 @@ jobs:
           PASSWORD: ${{ secrets.PASSWORD }}
           SERVER_ID: ${{ secrets.SERVER_ID }}
           CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
+          ENZONIC_API_KEY: ${{ secrets.ENZONIC_API_KEY }}
           IMAP_HOST: ${{ secrets.IMAP_HOST }}
           IMAP_USER: ${{ secrets.IMAP_USER }}
           IMAP_PASS: ${{ secrets.IMAP_PASS }}

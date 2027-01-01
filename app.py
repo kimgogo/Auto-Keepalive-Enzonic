@@ -42,6 +42,7 @@ PROFILE_DIR = os.environ.get("PROFILE_DIR", ".profile").strip()
 IMAP_HOST = os.environ.get("IMAP_HOST", "").strip()
 IMAP_USER = os.environ.get("IMAP_USER", "").strip()
 IMAP_PASS = os.environ.get("IMAP_PASS", "").strip()
+API_KEY = os.environ.get("ENZONIC_API_KEY", "").strip()
 
 
 def log(msg, level="INFO"):
@@ -217,6 +218,27 @@ def login(page) -> bool:
             return True
     else:
         log(f"页面状态未知（URL: {page.url}），按未登录处理", "WARN")
+    # 登录页初始只有通行密钥 / API 密钥两种方式
+    if API_KEY:
+        api_btn = page.locator('button:has-text("API 密钥"), button:has-text("API key")')
+        if api_btn.count() > 0:
+            log("使用 API 密钥登录")
+            api_btn.first.click()
+            time.sleep(3)
+            key_input = page.locator(
+                'input[type="password"], input[type="text"], input[placeholder*="密钥"], input[placeholder*="key" i]'
+            )
+            if key_input.count() > 0:
+                key_input.first.fill(API_KEY)
+                time.sleep(1)
+                page.click('button[type="submit"]')
+                time.sleep(6)
+                safe_goto(page, target)
+                time.sleep(4)
+                ok = f"/s/{SERVER_ID}" in page.url and "/sign-in" not in page.url and "/auth/" not in page.url
+                log(f"API 密钥登录{'成功' if ok else '失败'}，当前URL: {page.url}")
+                return ok
+            log("API 密钥输入框未出现，退回邮箱登录", "WARN")
     log("需要登录，填写邮箱密码")
     try:
         page.wait_for_selector('input[type="email"]', timeout=30000)
@@ -284,6 +306,31 @@ def keepalive_once(page):
     return False, "⚠️ 状态未知", "未找到保持唤醒/启动按钮，请手动检查"
 
 
+def api_wake() -> bool:
+    """浏览器流程失败时的兜底:直接调面板 API 唤醒 + 电源启动。"""
+    if not API_KEY:
+        return False
+    headers = {"Authorization": f"Bearer {API_KEY}", "Accept": "application/json"}
+    try:
+        r = requests.post(
+            f"{BASE_URL}/api/client/billing/servers/{SERVER_ID}/wake",
+            headers=headers, proxies=REQUEST_PROXIES, timeout=60,
+        )
+        log(f"API wake 响应 {r.status_code}: {r.text[:200]}")
+        if r.status_code in (200, 201, 202, 204):
+            return True
+        r = requests.post(
+            f"{BASE_URL}/api/client/servers/{SERVER_ID}/power",
+            headers=headers, json={"signal": "start"},
+            proxies=REQUEST_PROXIES, timeout=60,
+        )
+        log(f"API power start 响应 {r.status_code}: {r.text[:200]}")
+        return r.status_code in (200, 201, 202, 204)
+    except Exception as e:
+        log(f"API 兜底异常: {e}", "ERROR")
+        return False
+
+
 def process_account() -> bool:
     for attempt in range(1, 4):
         if attempt > 1:
@@ -300,9 +347,15 @@ def process_account() -> bool:
                 ok, status, extra = keepalive_once(page)
             finally:
                 context.close()
-            if ok or attempt == 3:
+            if ok:
                 notify(status, extra=extra)
-                return ok
+                return True
+            if attempt == 3:
+                if api_wake():
+                    notify("✅ 保活成功（API 兜底）", extra="浏览器流程失败，已通过 API 唤醒")
+                    return True
+                notify(status, extra=extra)
+                return False
             log(f"本次未成功（{status}），换 IP 重试", "WARN")
         except Exception as e:
             log(f"处理异常: {e}", "ERROR")
@@ -312,8 +365,8 @@ def process_account() -> bool:
 
 
 def main():
-    if not (EMAIL and PASSWORD):
-        log("未配置 EMAIL 和 PASSWORD，脚本终止", "ERROR")
+    if not API_KEY and not (EMAIL and PASSWORD):
+        log("未配置 ENZONIC_API_KEY 或 EMAIL/PASSWORD，脚本终止", "ERROR")
         sys.exit(1)
     ok = process_account()
     log(f"🏁 脚本执行完毕: {'成功' if ok else '失败'}")
