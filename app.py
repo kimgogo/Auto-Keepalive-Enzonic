@@ -33,7 +33,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger("enzonic_keepalive")
 
 BASE_URL = "https://panel.enzonic.com"
-SERVER_ID = os.environ.get("SERVER_ID", "79149971").strip()
+SERVER_ID = os.environ.get("SERVER_ID", "").strip() or "79149971"
 EMAIL = os.environ.get("EMAIL", "").strip()
 PASSWORD = os.environ.get("PASSWORD", "").strip()
 TG_TOKEN = os.environ.get("TG_BOT_TOKEN", "").strip()
@@ -220,7 +220,7 @@ def login(page) -> bool:
         log(f"页面状态未知（URL: {page.url}），按未登录处理", "WARN")
     # 登录页初始只有通行密钥 / API 密钥两种方式
     if API_KEY:
-        api_btn = page.locator('button:has-text("API 密钥"), button:has-text("API key")')
+        api_btn = page.locator('button:has-text("API")')
         if api_btn.count() > 0:
             log("使用 API 密钥登录")
             api_btn.first.click()
@@ -244,6 +244,7 @@ def login(page) -> bool:
         page.wait_for_selector('input[type="email"]', timeout=30000)
     except Exception:
         log("邮箱输入框未出现", "ERROR")
+        log(f"页面URL: {page.url}，可见文字: {page_text(page)[:300]!r}", "WARN")
         return False
     page.fill('input[type="email"]', EMAIL)
     time.sleep(1)
@@ -307,18 +308,21 @@ def keepalive_once(page):
 
 
 def api_wake() -> bool:
-    """浏览器流程失败时的兜底:直接调面板 API 唤醒 + 电源启动。"""
+    """面板 API 保活:查状态,离线则 power start;wake 端点仅 Minecraft。"""
     if not API_KEY:
         return False
     headers = {"Authorization": f"Bearer {API_KEY}", "Accept": "application/json"}
     try:
-        r = requests.post(
-            f"{BASE_URL}/api/client/billing/servers/{SERVER_ID}/wake",
+        r = requests.get(
+            f"{BASE_URL}/api/client/servers/{SERVER_ID}/resources",
             headers=headers, proxies=REQUEST_PROXIES, timeout=60,
         )
-        log(f"API wake 响应 {r.status_code}: {r.text[:200]}")
-        if r.status_code in (200, 201, 202, 204):
-            return True
+        log(f"API resources 响应 {r.status_code}: {r.text[:200]}")
+        if r.status_code == 200:
+            state = r.json().get("attributes", {}).get("current_state", "")
+            if state in ("running", "starting"):
+                log(f"服务器状态 {state}，API 保活完成")
+                return True
         r = requests.post(
             f"{BASE_URL}/api/client/servers/{SERVER_ID}/power",
             headers=headers, json={"signal": "start"},
