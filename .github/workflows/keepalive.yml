@@ -1,0 +1,105 @@
+name: Auto Keepalive Enzonic
+
+on:
+  schedule:
+    # 每 3 天一次（UTC 22:30 = 北京时间次日 06:30），7 天保活期限留足余量
+    - cron: '30 22 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  keepalive:
+    name: 执行保活脚本
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 配置 Python 环境
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fonts-noto-color-emoji fonts-freefont-ttf fonts-unifont fonts-ipafont-gothic fonts-wqy-zenhei fonts-tlwg-loma-otf
+
+      - name: 安装 Python 依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install "cloakbrowser[geoip]" requests pyyaml
+
+      # 住宅落地代理:订阅链接在 Secret PROXY_SUB_URL 里
+      - name: 设置代理 (mihomo)
+        id: proxy
+        continue-on-error: true
+        env:
+          PROXY_SUB_URL: ${{ secrets.PROXY_SUB_URL }}
+        run: python -u scripts/setup_proxy.py
+
+      # 住宅代理设置失败时兜底走 WARP
+      - name: 启用 WARP 网络（兜底）
+        if: ${{ steps.proxy.outcome == 'failure' }}
+        uses: fscarmen/warp-on-actions@v1.3
+        with:
+          stack: dual
+          mode: client
+
+      # CloakBrowser 二进制缓存（~200MB），避免每次重新下载
+      - name: Cache CloakBrowser binary
+        uses: actions/cache@v5
+        with:
+          path: ~/.cloakbrowser
+          key: cloakbrowser-${{ runner.os }}-v1
+
+      # 登录 profile 缓存：cookie 复用，尽量免邮箱 OTP
+      - name: Cache login profile
+        uses: actions/cache@v5
+        with:
+          path: .profile
+          key: enzonic-profile-v1
+
+      - name: 执行保活脚本
+        env:
+          EMAIL: ${{ secrets.EMAIL }}
+          PASSWORD: ${{ secrets.PASSWORD }}
+          SERVER_ID: ${{ secrets.SERVER_ID }}
+          CLOAKBROWSER_LICENSE_KEY: ${{ secrets.CLOAKBROWSER_LICENSE_KEY }}
+          IMAP_HOST: ${{ secrets.IMAP_HOST }}
+          IMAP_USER: ${{ secrets.IMAP_USER }}
+          IMAP_PASS: ${{ secrets.IMAP_PASS }}
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          PROFILE_DIR: .profile
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" python -u app.py
+
+      # 更新时间,避免6个月未更新导致工作流暂停
+      - name: 🕒 更新时间
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          mkdir -p .github && echo "$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S')" > .github/last-run.txt
+          git add .github/last-run.txt
+          if git diff --cached --quiet; then
+            echo "No need to commit"
+          else
+            git commit -m "⏱️ Auto Update by Github Actions $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S')"
+            git push origin main
+          fi
+
+      - name: 清理历史运行记录
+        if: always()
+        uses: Mattraks/delete-workflow-runs@v2
+        with:
+          token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          delete_workflow_pattern: ${{ github.workflow }}
+          retain_days: 0
+          keep_minimum_runs: 2
